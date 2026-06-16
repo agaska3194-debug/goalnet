@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== AUTH & USERS ====================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  username      String    @unique
+  password      String
+  role          UserRole  @default(USER)
+  isPremium     Boolean   @default(false)
+  isActive      Boolean   @default(true)
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  profile         Profile?
+  goals           Goal[]
+  dailyTasks      DailyTask[]
+  achievements    UserAchievement[]
+  groupMemberships GroupMember[]
+  messages        GroupMessage[]
+  reactions       Reaction[]
+  notifications   Notification[]
+  reports         Report[]
+  refreshTokens   RefreshToken[]
+  aiConversations AIConversation[]
+  activities      ActivityFeed[]
+  leaderboard     Leaderboard?
+  adminLogs       AdminLog[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  avatar      String?
+  bio         String?  @db.Text
+  age         Int?
+  city        String?
+  interests   String[]
+  currentGoal String?
+  streak      Int      @default(0)
+  level       Int      @default(1)
+  xp          Int      @default(0)
+  totalTasksCompleted Int @default(0)
+  goalsCompleted Int @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+// ==================== GOALS SYSTEM ====================
+
+model Goal {
+  id          String     @id @default(cuid())
+  userId      String
+  title       String
+  description String?    @db.Text
+  category    GoalCategory
+  status      GoalStatus @default(ACTIVE)
+  aiRoadmap   Json?
+  estimatedWeeks Int?
+  progress    Float      @default(0)
+  startDate   DateTime   @default(now())
+  endDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steps GoalStep[]
+  tasks DailyTask[]
+
+  @@map("goals")
+}
+
+model GoalStep {
+  id          String   @id @default(cuid())
+  goalId      String
+  title       String
+  description String?  @db.Text
+  order       Int
+  status      GoalStatus @default(ACTIVE)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@map("goal_steps")
+}
+
+model DailyTask {
+  id          String     @id @default(cuid())
+  userId      String
+  goalId      String?
+  title       String
+  description String?    @db.Text
+  type        TaskType
+  status      TaskStatus @default(PENDING)
+  xpReward    Int        @default(10)
+  completedAt DateTime?
+  dueDate     DateTime
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal Goal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
+
+  @@map("daily_tasks")
+}
+
+// ==================== GAMIFICATION ====================
+
+model Achievement {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String
+  icon        String
+  xpReward    Int
+  condition   Json
+  category    String
+  createdAt   DateTime @default(now())
+
+  userAchievements UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  earnedAt      DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model Leaderboard {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  totalXp   Int      @default(0)
+  rank      Int?
+  weekXp    Int      @default(0)
+  monthXp   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("leaderboard")
+}
+
+// ==================== SOCIAL ====================
+
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  category    GroupCategory
+  image       String?
+  isPrivate   Boolean  @default(false)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  GroupMember[]
+  messages GroupMessage[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  id        String   @id @default(cuid())
+  groupId   String
+  userId    String
+  role      MemberRole @default(MEMBER)
+  joinedAt  DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+model GroupMessage {
+  id        String   @id @default(cuid())
+  groupId   String
+  userId    String
+  content   String   @db.Text
+  replyToId String?
+  pinned    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  group    Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replyTo  GroupMessage? @relation("MessageReplies", fields: [replyToId], references: [id])
+  replies  GroupMessage[] @relation("MessageReplies")
+  reactions Reaction[]
+
+  @@map("group_messages")
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message GroupMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@map("reactions")
+}
+
+// ==================== ACTIVITY & NOTIFICATIONS ====================
+
+model ActivityFeed {
+  id        String   @id @default(cuid())
+  userId    String
+  type      ActivityType
+  content   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("activity_feed")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  content   String
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// ==================== MODERATION ====================
+
+model Report {
+  id          String   @id @default(cuid())
+  reporterId  String
+  targetType  String
+  targetId    String
+  reason      String
+  status      ReportStatus @default(PENDING)
+  resolvedBy  String?
+  resolution  String?
+  createdAt   DateTime @default(now())
+  resolvedAt  DateTime?
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@map("reports")
+}
+
+model AdminLog {
+  id        String   @id @default(cuid())
+  adminId   String
+  action    String
+  targetType String
+  targetId  String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@map("admin_logs")
+}
+
+// ==================== AI CONVERSATIONS ====================
+
+model AIConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  goalId    String?
+  type      AIConversationType
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AIMessage[]
+
+  @@map("ai_conversations")
+}
+
+model AIMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           AIMessageRole
+  content        String   @db.Text
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("ai_messages")
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum GoalCategory {
+  BUSINESS
+  PROGRAMMING
+  SPORT
+  SELF_DEVELOPMENT
+  FINANCE
+  HEALTH
+  EDUCATION
+  CAREER
+  OTHER
+}
+
+enum GoalStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+enum TaskType {
+  LEARNING
+  ACTION
+  REFLECTION
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum GroupCategory {
+  BUSINESS
+  PROGRAMMING
+  SPORT
+  SELF_DEVELOPMENT
+  FINANCE
+}
+
+enum MemberRole {
+  MEMBER
+  MODERATOR
+  ADMIN
+}
+
+enum ActivityType {
+  GOAL_CREATED
+  GOAL_COMPLETED
+  TASK_COMPLETED
+  ACHIEVEMENT_EARNED
+  LEVEL_UP
+  STREAK_MILESTONE
+  JOINED_GROUP
+}
+
+enum NotificationType {
+  TASK_REMINDER
+  GOAL_MILESTONE
+  ACHIEVEMENT
+  GROUP_INVITE
+  MESSAGE
+  SYSTEM
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  REJECTED
+}
+
+enum AIConversationType {
+  GOAL_ANALYSIS
+  COACHING
+  ROADMAP_CREATION
+  DAILY_CHECKIN
+  WEEKLY_REPORT
+  MONTHLY_REPORT
+}
+
+enum AIMessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+}
