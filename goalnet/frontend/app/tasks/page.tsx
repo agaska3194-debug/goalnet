@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { Sidebar } from '@/components/layout/Sidebar';
@@ -10,17 +10,6 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BookOpen, Zap, Brain, CheckCircle2, Sparkles, Calendar } from 'lucide-react';
-
-const todayTasks = [
-  { id: '1', title: 'Прочитать главу о бизнес-моделях', type: 'LEARNING', completed: false, xp: 15, goal: 'Открыть IT-бизнес' },
-  { id: '2', title: 'Составить план MVP', type: 'ACTION', completed: true, xp: 20, goal: 'Открыть IT-бизнес' },
-  { id: '3', title: 'Оценить прогресс за неделю', type: 'REFLECTION', completed: false, xp: 10, goal: 'Открыть IT-бизнес' },
-];
-
-const upcomingTasks = [
-  { id: '4', title: 'Изучить React Hooks', type: 'LEARNING', completed: false, xp: 15, goal: 'Выучить React', dueDate: 'Завтра' },
-  { id: '5', title: 'Пробежать 5 км', type: 'ACTION', completed: false, xp: 25, goal: 'Марафон', dueDate: 'Завтра' },
-];
 
 const typeIcons = {
   LEARNING: BookOpen,
@@ -40,15 +29,52 @@ const typeLabels = {
   REFLECTION: 'Рефлексия',
 };
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api/v1';
+
 export default function TasksPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuthStore();
+  const [tasks, setTasks] = useState([
+    { id: '1', title: 'Прочитать главу о бизнес-моделях', type: 'LEARNING', completed: false, xp: 15, goal: 'Открыть IT-бизнес' },
+    { id: '2', title: 'Составить план MVP', type: 'ACTION', completed: true, xp: 20, goal: 'Открыть IT-бизнес' },
+    { id: '3', title: 'Оценить прогресс за неделю', type: 'REFLECTION', completed: false, xp: 10, goal: 'Открыть IT-бизнес' },
+  ]);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
     }
   }, [isLoading, isAuthenticated, router]);
+
+  const handleGenerateTasks = async () => {
+    try {
+      const response = await fetch(`${API_URL}/ai/daily-tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal: 'Открыть IT-бизнес' })
+      });
+      const data = await response.json();
+      console.log('Сгенерированные задачи:', data);
+      alert('Задачи сгенерированы! Проверьте консоль (F12)');
+    } catch (error) {
+      console.error(error);
+      alert('Ошибка генерации задач');
+    }
+  };
+
+  const handleToggleTask = async (taskId: string, completed: boolean) => {
+    try {
+      const endpoint = completed ? `${API_URL}/tasks/${taskId}/complete` : `${API_URL}/tasks/${taskId}/skip`;
+      const response = await fetch(endpoint, { method: 'POST' });
+      const data = await response.json();
+      console.log('Задача обновлена:', data);
+      
+      // Обновить локальное состояние
+      setTasks(prev => prev.map(t => t.id === taskId ? { ...t, completed: !completed } : t));
+    } catch (error) {
+      console.error(error);
+    }
+  };
 
   if (isLoading || !isAuthenticated) return null;
 
@@ -64,7 +90,7 @@ export default function TasksPage() {
                 <h1 className="text-3xl font-bold tracking-tight">Задачи</h1>
                 <p className="text-muted-foreground">Управляйте ежедневными задачами и отслеживайте прогресс</p>
               </div>
-              <Button className="gap-2">
+              <Button className="gap-2" onClick={handleGenerateTasks}>
                 <Sparkles className="h-4 w-4" />
                 Сгенерировать задачи
               </Button>
@@ -86,8 +112,8 @@ export default function TasksPage() {
                     <CardTitle className="text-lg">Задачи на сегодня</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    {todayTasks.map((task) => {
-                      const Icon = typeIcons[task.type];
+                    {tasks.map((task) => {
+                      const Icon = typeIcons[task.type as keyof typeof typeIcons];
                       return (
                         <div
                           key={task.id}
@@ -95,8 +121,11 @@ export default function TasksPage() {
                             task.completed ? 'opacity-50 bg-muted' : 'hover:bg-accent'
                           }`}
                         >
-                          <Checkbox checked={task.completed} />
-                          <div className={`rounded-full p-2 ${typeColors[task.type]}`}>
+                          <Checkbox 
+                            checked={task.completed} 
+                            onCheckedChange={() => handleToggleTask(task.id, task.completed)}
+                          />
+                          <div className={`rounded-full p-2 ${typeColors[task.type as keyof typeof typeColors]}`}>
                             <Icon className="h-4 w-4" />
                           </div>
                           <div className="flex-1">
@@ -104,7 +133,7 @@ export default function TasksPage() {
                               {task.title}
                             </p>
                             <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
-                              <span>{typeLabels[task.type]}</span>
+                              <span>{typeLabels[task.type as keyof typeof typeLabels]}</span>
                               <span>•</span>
                               <span>{task.goal}</span>
                             </div>
@@ -124,50 +153,38 @@ export default function TasksPage() {
                     <CardContent className="p-4 text-center">
                       <BookOpen className="h-8 w-8 text-blue-500 mx-auto mb-2" />
                       <p className="font-medium">Обучение</p>
-                      <p className="text-sm text-muted-foreground">1 из 1 выполнено</p>
+                      <p className="text-sm text-muted-foreground">
+                        {tasks.filter(t => t.type === 'LEARNING' && t.completed).length} из {tasks.filter(t => t.type === 'LEARNING').length} выполнено
+                      </p>
                     </CardContent>
                   </Card>
                   <Card className="bg-green-50">
                     <CardContent className="p-4 text-center">
                       <Zap className="h-8 w-8 text-green-500 mx-auto mb-2" />
                       <p className="font-medium">Действие</p>
-                      <p className="text-sm text-muted-foreground">1 из 1 выполнено</p>
+                      <p className="text-sm text-muted-foreground">
+                        {tasks.filter(t => t.type === 'ACTION' && t.completed).length} из {tasks.filter(t => t.type === 'ACTION').length} выполнено
+                      </p>
                     </CardContent>
                   </Card>
                   <Card className="bg-purple-50">
                     <CardContent className="p-4 text-center">
                       <Brain className="h-8 w-8 text-purple-500 mx-auto mb-2" />
                       <p className="font-medium">Рефлексия</p>
-                      <p className="text-sm text-muted-foreground">0 из 1 выполнено</p>
+                      <p className="text-sm text-muted-foreground">
+                        {tasks.filter(t => t.type === 'REFLECTION' && t.completed).length} из {tasks.filter(t => t.type === 'REFLECTION').length} выполнено
+                      </p>
                     </CardContent>
                   </Card>
                 </div>
               </TabsContent>
 
               <TabsContent value="upcoming" className="space-y-4">
-                {upcomingTasks.map((task) => {
-                  const Icon = typeIcons[task.type];
-                  return (
-                    <Card key={task.id}>
-                      <CardContent className="p-4 flex items-center gap-4">
-                        <div className={`rounded-full p-2 ${typeColors[task.type]}`}>
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="flex-1">
-                          <p className="font-medium">{task.title}</p>
-                          <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
-                            <span>{typeLabels[task.type]}</span>
-                            <span>•</span>
-                            <span>{task.goal}</span>
-                            <span>•</span>
-                            <span>{task.dueDate}</span>
-                          </div>
-                        </div>
-                        <span className="text-sm font-medium text-primary">+{task.xp} XP</span>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                <Card>
+                  <CardContent className="p-6 text-center text-muted-foreground">
+                    <p>Предстоящие задачи будут здесь</p>
+                  </CardContent>
+                </Card>
               </TabsContent>
 
               <TabsContent value="history">
